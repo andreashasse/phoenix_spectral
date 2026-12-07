@@ -162,6 +162,62 @@ end
 | `:openapi_url` | no | URL path for the JSON spec, used by Swagger UI. Defaults to the path of this controller's `:show` route as declared in the router (scope prefixes included). Set explicitly to use a different path. |
 | `:cache` | no | Cache the generated JSON in `:persistent_term` (default: `false`) |
 | `:webhooks` | no | List of webhook declarations, emitted under the spec's top-level `webhooks` key. See [Webhooks](#webhooks) below |
+| `:include_tags` | no | List of strings. Keep only the operations that have at least one of these tags. See [Several documents from one router](#several-documents-from-one-router) |
+| `:exclude_tags` | no | List of strings. Drop every operation that has one of these tags |
+| `:endpoints` | no | List of endpoints built with `Spectral.OpenAPI.endpoint/2,3` that are not routes in the router, added to `paths` |
+
+## Several documents from one router
+
+One router and one set of Spectral types can produce several OpenAPI documents. Tag an action next to its summary, with `tags` in the `spectral` call before its `@spec`:
+
+```elixir
+defmodule MyAppWeb.Api.V1.PartnerHandoffController do
+  use PhoenixSpectral.Controller, formats: [:json]
+
+  spectral(summary: "Create a one-time login link", tags: ["partner"])
+
+  @spec create(Plug.Conn.t(), %{}, %{}, %{}, HandoffRequest.t()) ::
+          {201, %{}, HandoffResponse.t()} | {422, %{}, ApiError.t()}
+  def create(conn, _path_args, _query_params, _headers, body), do: ...
+end
+```
+
+The tags appear as `tags` on the operation in the document. Then filter with `:include_tags` and `:exclude_tags`, on `PhoenixSpectral.generate_openapi/3` or on `use PhoenixSpectral.OpenAPIController`. An operation is kept if it has at least one tag in `:include_tags` (when that option is given) and no tag in `:exclude_tags`. An operation without tags is dropped by `:include_tags` and kept by `:exclude_tags`. Without either option nothing changes. Schemas that only a dropped operation used are not emitted.
+
+The public document leaves the partner routes out:
+
+```elixir
+use PhoenixSpectral.OpenAPIController,
+  router: MyAppWeb.Router,
+  title: "My API",
+  version: "1.0.0",
+  exclude_tags: ["partner"]
+```
+
+### Endpoints that are not in the router
+
+`:endpoints` adds operations that your router does not serve, such as endpoints a partner hosts and your application calls. Build them with `Spectral.OpenAPI.endpoint/2,3` and the builder functions, from the same Spectral types your client code encodes and decodes, so the document cannot drift from the code. They go into `paths` after the router's routes and pass through the same tag filter, using the `tags` in their doc map. A script can write a document for the partner only:
+
+```elixir
+{:ok, json} =
+  PhoenixSpectral.generate_openapi(
+    MyAppWeb.Router,
+    %{title: "Partner integration", version: "0.1.0"},
+    include_tags: ["partner"],
+    endpoints: [
+      Spectral.OpenAPI.endpoint(:post, "/search", %{summary: "Search", tags: ["partner"]})
+      |> Spectral.OpenAPI.with_request_body(Partner.Search, {:type, :request, 0})
+      |> Spectral.OpenAPI.add_response(
+        Spectral.OpenAPI.response(200, "OK")
+        |> Spectral.OpenAPI.response_with_body(Partner.Search, {:type, :response, 0})
+      )
+    ]
+  )
+
+File.write!("partner.openapi.json", json)
+```
+
+A path that a route of the router in the document also uses raises `ArgumentError`. Paths are compared with parameter names ignored, so `/users/{id}` collides with `/users/:user_id`. A route that the tag filter drops is not in the document and does not collide.
 
 ## Webhooks
 
