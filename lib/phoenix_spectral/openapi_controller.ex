@@ -42,6 +42,28 @@ defmodule PhoenixSpectral.OpenAPIController do
     request and served from there on subsequent requests (default: `false`)
   - `:webhooks` — list of webhook declarations emitted under the spec's top-level `webhooks`
     key. See `PhoenixSpectral.generate_openapi/3` for the entry shape.
+  - `:include_tags` — (optional) list of strings. Keep only the operations that have at least one
+    of these tags. A tag is set with `spectral(tags: ["partner"])` before an action's `@spec`.
+  - `:exclude_tags` — (optional) list of strings. Drop every operation that has one of these tags.
+    Both options together keep an operation that has an included tag and no excluded tag.
+  - `:endpoints` — (optional) list of endpoints built with `Spectral.OpenAPI.endpoint/2,3` that
+    are not routes in the router. They are added to `paths` and go through the tag filter. A
+    path that a route of the router also uses raises.
+
+  The three options work as for `PhoenixSpectral.generate_openapi/3`, which has the details.
+  One router can serve several documents, each from its own controller:
+
+      defmodule MyAppWeb.OpenAPIController do
+        use PhoenixSpectral.OpenAPIController,
+          router: MyAppWeb.Router,
+          title: "My API",
+          version: "1.0.0",
+          exclude_tags: ["partner"]
+      end
+
+  Like `:webhooks`, the values are written into the controller, so `:endpoints` can be a list
+  of builder calls. They run each time the spec is generated: on every request, or only the
+  first with `cache: true`.
   """
 
   @metadata_keys [
@@ -61,11 +83,18 @@ defmodule PhoenixSpectral.OpenAPIController do
     router = Keyword.fetch!(opts, :router)
     openapi_url = Keyword.get(opts, :openapi_url)
     cache = Keyword.get(opts, :cache, false)
-    webhooks = Keyword.get(opts, :webhooks, [])
+
+    generate_options =
+      [webhooks: Keyword.get(opts, :webhooks, [])] ++
+        Keyword.take(opts, [:include_tags, :exclude_tags, :endpoints])
+
     metadata_kv = Keyword.take(opts, @metadata_keys)
 
     quote do
       use Phoenix.Controller, formats: [:html, :json]
+
+      @doc false
+      def __generate_options__, do: unquote(generate_options)
 
       def show(conn, _params) do
         json =
@@ -74,14 +103,14 @@ defmodule PhoenixSpectral.OpenAPIController do
               __MODULE__,
               unquote(router),
               %{unquote_splicing(metadata_kv)},
-              unquote(webhooks)
+              &__generate_options__/0
             )
           else
             {:ok, iodata} =
               PhoenixSpectral.generate_openapi(
                 unquote(router),
                 %{unquote_splicing(metadata_kv)},
-                webhooks: unquote(webhooks)
+                __generate_options__()
               )
 
             IO.iodata_to_binary(iodata)
@@ -113,12 +142,12 @@ defmodule PhoenixSpectral.OpenAPIController do
   end
 
   @doc false
-  def fetch_json(controller, router, metadata, webhooks) do
+  def fetch_json(controller, router, metadata, options_fun) do
     key = {__MODULE__, controller}
 
     case :persistent_term.get(key, :not_cached) do
       :not_cached ->
-        {:ok, iodata} = PhoenixSpectral.generate_openapi(router, metadata, webhooks: webhooks)
+        {:ok, iodata} = PhoenixSpectral.generate_openapi(router, metadata, options_fun.())
         json = IO.iodata_to_binary(iodata)
         :persistent_term.put(key, json)
         json

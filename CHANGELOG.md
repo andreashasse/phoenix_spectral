@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-07
+
+### Added
+- `:include_tags` and `:exclude_tags` on `PhoenixSpectral.generate_openapi/3` and on `use PhoenixSpectral.OpenAPIController`, for several documents from one router. An operation is kept if it has at least one tag in `:include_tags` (when given) and no tag in `:exclude_tags`. The tags are the `tags` of the operation's doc, which an action sets with `spectral(summary: "...", tags: ["partner"])` before its `@spec`. Without either option the output is unchanged. A value that is not a list of strings raises.
+- `:endpoints` on the same two places: endpoints built with `Spectral.OpenAPI.endpoint/2,3` that are not routes in the router, for example endpoints a third party hosts. They are added to `paths` after the router's routes and go through the tag filter. A path that a route in the document also uses raises `ArgumentError`.
+
+### Changed
+- Requires spectral 0.17.1 and spectra 0.17.2. `spectral(tags: [...])` before an action needs them: older versions raise `{:invalid_spectra_field, :tags, ...}`.
+
 ## [0.10.0] - 2026-10-31
 
 ### Added

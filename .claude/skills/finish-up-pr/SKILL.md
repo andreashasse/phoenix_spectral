@@ -87,7 +87,7 @@ For each loosely-typed spec you find:
 
 After changes, run:
 ```bash
-make ci
+mise run ci
 ```
 
 ## Step 6: Review PR Title and Description
@@ -116,10 +116,10 @@ gh pr edit --title "new title" --body "new body"
 Run the full CI suite:
 
 ```bash
-make ci
+mise run ci
 ```
 
-If `make ci` fails, investigate and fix before finishing.
+If `mise run ci` fails, investigate and fix before finishing.
 
 ## Step 8: Summary
 

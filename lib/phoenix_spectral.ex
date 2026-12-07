@@ -54,7 +54,13 @@ defmodule PhoenixSpectral do
           optional(:doc) => :spectra_openapi.endpoint_doc()
         }
 
-  @type option :: {:webhooks, [webhook()]} | :pre_encoded | {:pre_encoded, boolean()}
+  @type option ::
+          {:webhooks, [webhook()]}
+          | {:include_tags, [String.t()]}
+          | {:exclude_tags, [String.t()]}
+          | {:endpoints, [:spectra_openapi.endpoint_spec()]}
+          | :pre_encoded
+          | {:pre_encoded, boolean()}
 
   @webhook_keys [:name, :method, :module, :payload, :headers, :responses, :nil_fields, :doc]
 
@@ -128,9 +134,44 @@ defmodule PhoenixSpectral do
 
   - `:webhooks` — list of webhook declarations, emitted under the spec's top-level
     [`webhooks`](https://spec.openapis.org/oas/v3.1.0#oasWebhooks) key (see below)
+  - `:include_tags` — list of strings. Keep only the operations that have at least one of
+    these tags (see "Filtering by tag" below)
+  - `:exclude_tags` — list of strings. Drop every operation that has one of these tags
+  - `:endpoints` — list of endpoints built with `Spectral.OpenAPI.endpoint/2,3` that are not
+    routes in the router, added to `paths` (see "Extra endpoints" below)
   - `:pre_encoded` — return a map instead of iodata, skipping JSON encoding
 
   Anything else raises.
+
+  ## Filtering by tag
+
+  One router and one set of types can produce several documents. Tag an action next to its
+  summary, with `spectral(summary: "...", tags: ["partner"])` before its `@spec`, and filter
+  with `:include_tags` and `:exclude_tags`. An operation is kept when it has at least one tag
+  in `:include_tags` (if that option is given) and no tag in `:exclude_tags`. An operation
+  without tags has none to match, so `include_tags: [...]` drops it and `exclude_tags: [...]`
+  keeps it. `include_tags: []` therefore keeps nothing. A repeated option adds to the list.
+
+  The tags are those in the operation's own doc, so they also appear as `tags` on the
+  operations in the output. Without either option, the output is the same as before the
+  options existed.
+
+  A dropped operation contributes nothing to `components`: a schema that only it used is
+  not emitted.
+
+  ## Extra endpoints
+
+  `:endpoints` describes operations that the router does not serve, such as endpoints a third
+  party hosts and your application calls. Build each one with `Spectral.OpenAPI.endpoint/2,3`
+  and the builder functions, using the same Spectral types your client code encodes and
+  decodes, so the document cannot drift from the code. The endpoints are added to `paths`
+  after the router's routes, and go through the tag filter like any route, using
+  the `tags` in their doc map.
+
+  A path that is already used by a route of the router raises `ArgumentError`. Only routes
+  that are in the document count, so a route dropped by the tag filter does not collide.
+  Paths are compared after the router's `:id` segments are written as `{id}`, and parameter
+  names are ignored, because OpenAPI treats `/users/{id}` and `/users/{user_id}` as one path.
 
   ## Webhooks
 
@@ -169,17 +210,52 @@ defmodule PhoenixSpectral do
           }
         ]
       )
+
+  A document for one partner only, written to a file by a script:
+
+      {:ok, json} =
+        PhoenixSpectral.generate_openapi(
+          MyAppWeb.Router,
+          %{title: "Partner integration", version: "0.1.0"},
+          include_tags: ["partner"],
+          endpoints: [
+            Spectral.OpenAPI.endpoint(:post, "/search", %{tags: ["partner"]})
+            |> Spectral.OpenAPI.with_request_body(Partner.Search, {:type, :request, 0})
+            |> Spectral.OpenAPI.add_response(
+              Spectral.OpenAPI.response(200, "OK")
+              |> Spectral.OpenAPI.response_with_body(Partner.Search, {:type, :response, 0})
+            )
+          ]
+        )
+
+      File.write!("partner.openapi.json", json)
   """
   @spec generate_openapi(module(), map(), [option()]) ::
           {:ok, iodata() | map()} | {:error, list()}
   def generate_openapi(router, metadata, options) when is_list(options) do
-    {webhooks, encode_options} = split_options(options)
+    %{
+      webhooks: webhooks,
+      endpoints: extra_endpoints,
+      include_tags: include_tags,
+      exclude_tags: exclude_tags,
+      encode_options: encode_options
+    } = split_options(options)
 
-    endpoints =
+    keep? = &keep_operation?(&1, include_tags, exclude_tags)
+
+    routes =
       router
       |> Phoenix.Router.routes()
       |> Enum.filter(&api_route?/1)
-      |> Enum.map(&route_to_endpoint/1)
+      |> Enum.map(&{&1, route_endpoint(&1)})
+      |> Enum.filter(fn {_route, endpoint} -> keep?.(endpoint) end)
+
+    extra_endpoints = Enum.filter(extra_endpoints, keep?)
+    check_path_collisions!(Enum.map(routes, &elem(&1, 1)), extra_endpoints)
+
+    endpoints =
+      Enum.map(routes, fn {route, endpoint} -> complete_endpoint(endpoint, route) end) ++
+        extra_endpoints
 
     :spectra_openapi.to_openapi(
       metadata,
@@ -189,9 +265,12 @@ defmodule PhoenixSpectral do
     )
   end
 
+  @list_options [:webhooks, :endpoints, :include_tags, :exclude_tags]
+
   # Keyword functions cannot split this list: it mixes bare atoms with tuples.
   defp split_options(options) do
-    {webhook_opts, rest} = Enum.split_with(options, &match?({:webhooks, _}, &1))
+    {listed, rest} =
+      Enum.split_with(options, &match?({key, _} when key in @list_options, &1))
 
     case Enum.reject(rest, &encode_option?/1) do
       [] ->
@@ -201,15 +280,62 @@ defmodule PhoenixSpectral do
         raise ArgumentError,
               "unrecognized option(s) #{inspect(unknown)} passed to " <>
                 "PhoenixSpectral.generate_openapi/3. Supported options are " <>
-                ":webhooks and :pre_encoded."
+                ":webhooks, :endpoints, :include_tags, :exclude_tags and :pre_encoded."
     end
 
-    {Enum.flat_map(webhook_opts, fn {:webhooks, webhooks} -> webhooks end), rest}
+    values = Enum.group_by(listed, &elem(&1, 0), &elem(&1, 1))
+
+    Enum.each([:include_tags, :exclude_tags], fn key ->
+      values |> Map.get(key, []) |> Enum.each(&validate_tags!(key, &1))
+    end)
+
+    %{
+      webhooks: values |> Map.get(:webhooks, []) |> Enum.concat(),
+      endpoints: values |> Map.get(:endpoints, []) |> Enum.concat(),
+      include_tags: values |> Map.get(:include_tags) |> concat_or_nil(),
+      exclude_tags: values |> Map.get(:exclude_tags, []) |> Enum.concat(),
+      encode_options: rest
+    }
+  end
+
+  defp concat_or_nil(nil), do: nil
+  defp concat_or_nil(lists), do: Enum.concat(lists)
+
+  defp validate_tags!(key, tags) do
+    if not (is_list(tags) and Enum.all?(tags, &is_binary/1)) do
+      raise ArgumentError,
+            "#{inspect(key)} must be a list of strings, got: #{inspect(tags)}"
+    end
   end
 
   defp encode_option?(:pre_encoded), do: true
   defp encode_option?({:pre_encoded, value}) when is_boolean(value), do: true
   defp encode_option?(_other), do: false
+
+  # `include` is nil when the option was not given, which keeps every operation.
+  defp keep_operation?(%{doc: doc}, include, exclude) do
+    tags = Map.get(doc, :tags, [])
+
+    (include == nil or Enum.any?(tags, &(&1 in include))) and
+      not Enum.any?(tags, &(&1 in exclude))
+  end
+
+  defp check_path_collisions!(route_endpoints, extra_endpoints) do
+    route_paths = MapSet.new(route_endpoints, &path_template(&1.path))
+
+    case Enum.find(extra_endpoints, &MapSet.member?(route_paths, path_template(&1.path))) do
+      nil ->
+        :ok
+
+      %{path: path} ->
+        raise ArgumentError,
+              "the path #{inspect(path)} of an endpoint passed in :endpoints is already " <>
+                "used by a route of the router"
+    end
+  end
+
+  # `/users/{id}` and `/users/{user_id}` are the same path in OpenAPI.
+  defp path_template(path), do: Regex.replace(~r/\{[^}]*\}/, path, "{}")
 
   defp to_webhook(%{name: name, method: method, module: module, payload: payload} = webhook) do
     case Map.keys(webhook) -- @webhook_keys do
@@ -260,13 +386,19 @@ defmodule PhoenixSpectral do
     function_exported?(plug, :__spectra_type_info__, 0)
   end
 
-  defp route_to_endpoint(%{verb: verb, path: path, plug: controller, plug_opts: action}) do
+  # The bare endpoint, with the operation doc and no parameters or responses yet. Cheap
+  # enough to build for every route, so the tag filter can run before the types are read.
+  defp route_endpoint(%{verb: verb, path: path, plug: controller, plug_opts: action}) do
+    Spectral.OpenAPI.endpoint(verb, phoenix_path_to_openapi_path(path), controller, action, 5)
+  end
+
+  defp complete_endpoint(endpoint, %{verb: verb, plug: controller, plug_opts: action}) do
     {path_args_type, query_params_type, headers_type, body_type, return_type} =
       extract_handler_type(controller, action)
 
     type_info = controller.__spectra_type_info__()
 
-    Spectral.OpenAPI.endpoint(verb, phoenix_path_to_openapi_path(path), controller, action, 5)
+    endpoint
     |> maybe_add_request_body(verb, controller, body_type)
     |> add_parameters(:header, type_info, headers_type)
     |> add_parameters(:query, type_info, query_params_type)
