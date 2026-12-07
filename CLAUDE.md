@@ -8,36 +8,32 @@ PhoenixSpectral integrates Spectral (Elixir type-driven validation/OpenAPI gener
 
 ## Commands
 
-```bash
-mix compile          # Build
-mix test             # Run all tests
-mix test test/phoenix_spectral_test.exs           # Run specific test file
-mix test test/phoenix_spectral_test.exs:92        # Run specific test by line
-mix format            # Format code
-mix format --check-formatted  # Check formatting
-mise run ci               # Full CI: compile, test, credo, dialyzer, format check
-```
-
-Run `mise run ci` before every commit and when done with a task.
+Tasks live in `mise.toml`; `mise tasks` lists them. Run `mise run ci` before every commit and when done with a task.
 
 ## Architecture
 
-Two modules form the core:
-
 ### `PhoenixSpectral` (lib/phoenix_spectral.ex) — OpenAPI generation
-Takes a Phoenix router + metadata, produces an OpenAPI spec. Pipeline:
-1. `Phoenix.Router.routes(router)` → list of `%{verb, path, plug, plug_opts}`
-2. Filter to controllers with `__spectra_type_info__/0` (i.e., those using Spectral)
-3. For each route, extract the function spec from the controller's type info
-4. Parse return types (single tuple or union) into response specs
-5. Build endpoints via `Spectral.OpenAPI` builder API
-6. `Spectral.OpenAPI.endpoints_to_openapi/2` produces the final spec
+`generate_openapi/2,3` takes a Phoenix router + metadata (+ options) and returns an OpenAPI spec. Pipeline:
+1. `Phoenix.Router.routes(router)`, keeping only routes whose controller exports `__spectra_type_info__/0` (i.e., uses Spectral)
+2. `route_endpoint/1` builds a bare `Spectral.OpenAPI.endpoint/5` per route. It carries the operation doc (incl. `tags`) but no types yet, so the tag filter can run cheaply
+3. `:include_tags` / `:exclude_tags` filter those endpoints, and also the user-supplied `:endpoints`
+4. `check_path_collisions!/2` raises if an extra endpoint's path (with `{...}` normalised) matches a route's
+5. `complete_endpoint/2` reads the handler's function spec from the controller's type info, then adds request body, header/query/path parameters and responses (a union return type gives one response per member)
+6. `:spectra_openapi.to_openapi/4` combines endpoints (routes ++ extras), `:webhooks` and encode options into the final spec
+
+Options are split in `split_options/1`; `:webhooks`, `:endpoints`, `:include_tags` and `:exclude_tags` may be repeated and are concatenated.
+
+### `PhoenixSpectral.OpenAPIController` (lib/phoenix_spectral/openapi_controller.ex)
+`use PhoenixSpectral.OpenAPIController, router: ..., title: ..., version: ...` defines `show` (the spec as JSON) and `swagger`. It forwards `:webhooks`, `:include_tags`, `:exclude_tags` and `:endpoints` to `generate_openapi/3`, so one router can serve several documents (e.g. a public one with `exclude_tags: ["partner"]`). `cache: true` memoises the generated JSON.
 
 ### `PhoenixSpectral.Controller` (lib/phoenix_spectral/controller.ex) — Runtime plug
 `use PhoenixSpectral.Controller` implies `use Phoenix.Controller` + `use Spectral`. Overrides `action/2` to:
 - Call handlers as `action(conn, path_args, query_params, headers, body)` instead of Phoenix's `action(conn, params)`
 - Encode struct response bodies via `Spectral.encode`
 - Return 400 on validation failure, raise on non-struct response bodies
+
+### `PhoenixSpectral.Internal` (lib/phoenix_spectral/internal.ex)
+`Record.defrecordp` definitions for spectra's `sp_*` types, extracted from `spectra_internal.hrl`.
 
 ## Key Conventions
 
@@ -69,16 +65,7 @@ All records use `Record.extract` from the `.hrl` file directly.
 
 ## Example App
 
-A self-contained Phoenix app lives in `example/`. It demonstrates a real users API (index, show, create, update, delete) with OpenAPI generation, an `x-api-key` required header on write endpoints, a `UserId` type alias with a description annotation, a `Spectral.Codec.DateTime` codec, and a `text/vcard` download endpoint that declares a non-JSON response media type.
-
-```bash
-cd example
-mix deps.get      # first time only
-mix test          # run the integration tests (starts the app in-process)
-mix phx.server    # start the server on port 4000
-```
-
-The example's `mix.exs` points `{:phoenix_spectral, path: ".."}` so it always uses the local source. Run its tests when changing anything that touches the Controller or OpenAPI generation pipelines — they cover live HTTP round-trips that the unit tests don't.
+A self-contained Phoenix app in `example/` (a users API with OpenAPI generation, codecs, a `text/vcard` endpoint). Its `mix.exs` uses `{:phoenix_spectral, path: ".."}`. Run `mise run integration-test` when changing anything that touches the Controller or OpenAPI generation: it covers live HTTP round-trips the unit tests don't.
 
 ## Test Support
 
