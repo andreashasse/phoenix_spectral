@@ -447,7 +447,7 @@ The [`example/`](https://github.com/andreashasse/phoenix_spectral/tree/main/exam
 ```bash
 cd example
 mix deps.get
-make integration-test   # runs the ExUnit suite in-process
+mise run integration-test   # runs the ExUnit suite in-process
 ```
 
 ## Configuration
