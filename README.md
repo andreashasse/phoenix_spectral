@@ -469,6 +469,16 @@ config :spectra, :codecs, %{
 
 The key is `{ModuleOwningType, {:type, type_name, arity}}`. User-configured codecs always take precedence over built-ins. See the [Spectral codec guide](https://hexdocs.pm/spectral/readme.html#custom-codecs) for writing your own codecs with `use Spectral.Codec`.
 
+### Unknown fields
+
+By default, a field in a JSON request body that is not in the type is ignored. To answer 400 instead:
+
+```elixir
+config :spectra, :unknown_fields, :reject
+```
+
+The generated schemas then have `"additionalProperties": false`. Unknown query params and headers are always ignored.
+
 ### Production: enable the module types cache
 
 By default, spectra extracts type info from BEAM metadata on every decode/encode call. In production, enable persistent-term caching to avoid that overhead:
