@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Breaking**: The literal types `true` and `false` are sent as JSON booleans in a response, not as strings. A JSON body with `"true"` or `"false"` for such a type gives 400.
   - The schema of a struct or a map with fixed keys has no `"additionalProperties": false` by default.
   - A whole number such as `1` in a JSON body is accepted for `float()` and becomes `1.0`. For `float() | integer()`, `1` now becomes `1.0`, so put `integer()` first. Path args, query params and headers do not change: `?price=1` for a `float()` still gives 400.
-  - `min_length`, `max_length` and `pattern` in `type_parameters` are now checked for path args, query params and headers. Before, they were only in the spec.
+  - `min_length`, `max_length` and `pattern` in `type_parameters` on a `binary()` type are now checked for path args, query params and headers. Before, only those on `String.t()` were.
 
 ## [0.11.0] - 2026-12-07
 
