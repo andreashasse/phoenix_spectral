@@ -479,6 +479,21 @@ config :spectra, :unknown_fields, :reject
 
 The generated schemas then have `"additionalProperties": false`. Unknown query params and headers are always ignored.
 
+### camelCase field names
+
+To use camelCase names in all request and response bodies, and in their schemas:
+
+```elixir
+config :spectra, :field_case, :camel
+```
+
+Path args, query params and headers keep their names. To convert query params too, put `field_case` on the map type:
+
+```elixir
+spectral field_case: :camel
+@type paging :: %{optional(:page_size) => integer()}  # ?pageSize=20
+```
+
 ### Production: enable the module types cache
 
 By default, spectra extracts type info from BEAM metadata on every decode/encode call. In production, enable persistent-term caching to avoid that overhead:

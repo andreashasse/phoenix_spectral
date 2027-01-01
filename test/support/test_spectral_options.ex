@@ -57,6 +57,16 @@ defmodule TestOptionsController do
           {200, %{}, TestOptions.Tree.t()}
   def tree(_conn, _path_args, _query_params, _headers, body), do: {200, %{}, body}
 
+  spectral(field_case: :camel)
+  @type paging :: %{optional(:page_size) => integer()}
+
+  @spec paged(Plug.Conn.t(), %{}, paging(), %{}, nil) :: {200, %{}, %{page_size: integer()}}
+  def paged(_conn, _path_args, query_params, _headers, _body), do: {200, %{}, query_params}
+
+  @spec inline_paged(Plug.Conn.t(), %{}, %{optional(:page_size) => integer()}, %{}, nil) ::
+          {200, %{}, %{page_size: integer()}}
+  def inline_paged(_conn, _path_args, query_params, _headers, _body), do: {200, %{}, query_params}
+
   @spec shape(Plug.Conn.t(), %{}, %{}, %{}, shape()) :: {200, %{}, shape()}
   def shape(_conn, _path_args, _query_params, _headers, body), do: {200, %{}, body}
 
@@ -82,6 +92,8 @@ defmodule TestOptionsRouter do
 
   post("/tree", TestOptionsController, :tree)
   post("/shape", TestOptionsController, :shape)
+  get("/paged", TestOptionsController, :paged)
+  get("/inline-paged", TestOptionsController, :inline_paged)
   get("/account", TestOptionsController, :account)
   get("/admin", TestOptionsController, :named_admin)
 end

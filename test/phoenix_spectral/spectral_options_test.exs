@@ -16,6 +16,16 @@ defmodule PhoenixSpectral.SpectralOptionsTest do
     {conn.status, Jason.decode!(conn.resp_body)}
   end
 
+  defp get(path) do
+    conn = TestOptionsRouter.call(conn(:get, path), TestOptionsRouter.init([]))
+    {conn.status, Jason.decode!(conn.resp_body)}
+  end
+
+  defp param_names(path) do
+    for param <- generate(TestOptionsRouter)["paths"][path]["get"]["parameters"],
+        do: param["name"]
+  end
+
   defp generate(router, options \\ []) do
     {:ok, json} = PhoenixSpectral.generate_openapi(router, @metadata, options)
     Jason.decode!(json)
@@ -33,11 +43,23 @@ defmodule PhoenixSpectral.SpectralOptionsTest do
       assert {200, %{"weight" => 1.0}} = post("/tree", %{weight: 1, children: []})
     end
 
-    test "a whole number in a query param still gives 400" do
-      assert {200, _} = post("/tree?scale=1.0", %{weight: 1.0, children: []})
+    test "a whole number in a query param is accepted" do
+      assert {200, _} = post("/tree?scale=1", %{weight: 1.0, children: []})
+    end
+  end
 
-      assert {400, %{"details" => [%{"got" => "1"}]}} =
-               post("/tree?scale=1", %{weight: 1.0, children: []})
+  describe "field_case: :camel" do
+    test "on a query params type names the params in requests and in the spec" do
+      assert {200, %{"page_size" => 5}} = get("/paged?pageSize=5")
+      assert ["pageSize"] == param_names("/paged")
+    end
+
+    test "as the application setting renames body fields, but not inline params" do
+      Application.put_env(:spectra, :field_case, :camel)
+      on_exit(fn -> Application.delete_env(:spectra, :field_case) end)
+
+      assert {200, %{"pageSize" => 5}} = get("/inline-paged?page_size=5")
+      assert ["page_size"] == param_names("/inline-paged")
     end
   end
 
