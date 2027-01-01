@@ -46,10 +46,10 @@ defmodule PhoenixSpectral.MixProject do
       {:phoenix, "~> 1.7"},
       # Git refs until spectral and spectra have releases. Hex does not accept git deps.
       {:spectral,
-       github: "andreashasse/spectral", ref: "47573406ca7ba680cb9eb6e4649b6e590627bf6f"},
+       github: "andreashasse/spectral", ref: "528e72cf70e922b7ad426a37f5fd69238e79040a"},
       {:spectra,
        github: "andreashasse/spectra",
-       ref: "454e246137cd587bc51152c91088bdf5d7c5fac3",
+       ref: "abc32a2beb6cf94ed6e93ce938e18e259b66bc35",
        override: true},
       {:jason, "~> 1.0", only: [:dev, :test]},
       {:ex_doc, ">= 0.0.0", only: :dev, runtime: false},
