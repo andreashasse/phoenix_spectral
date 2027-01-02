@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The schema of a struct or a map with fixed keys has no `"additionalProperties": false` by default.
   - A whole number such as `1` is accepted for `float()` and becomes `1.0`, in JSON bodies, path args, query params and headers. For `float() | integer()`, `1` now becomes `1.0`, so put `integer()` first.
   - `min_length`, `max_length` and `pattern` in `type_parameters` on a `binary()` type are now checked for path args, query params and headers. Before, only those on `String.t()` were.
+  - **Breaking**: `min_length` and `max_length` count Unicode code points. Before, they counted visible characters, so an emoji or an accented letter of several code points counted as one.
+  - The parameters in the spec are in the reverse order of before. A request body whose type refers to another type can gain that type's `description`.
 
 ## [0.11.0] - 2026-12-07
 
