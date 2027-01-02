@@ -3,6 +3,9 @@ defmodule PhoenixSpectral.Internal do
 
   require Record
 
+  # Mix does not see a change in a header of a dependency without this.
+  @external_resource Application.app_dir(:spectra, "include/spectra_internal.hrl")
+
   Record.defrecordp(
     :sp_literal,
     Record.extract(:sp_literal, from_lib: "spectra/include/spectra_internal.hrl")

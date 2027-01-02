@@ -153,6 +153,9 @@ defmodule PhoenixSpectral.Controller do
   # Records extracted from deps/spectra/include/spectra_internal.hrl.
   require Record
 
+  # Mix does not see a change in a header of a dependency without this.
+  @external_resource Application.app_dir(:spectra, "include/spectra_internal.hrl")
+
   @default_content_type "application/json"
 
   Record.defrecordp(

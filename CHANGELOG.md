@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- The new Spectral features work in controllers and in the OpenAPI spec: `spectral(discriminator: ...)`, `spectral(component_name: ...)` and recursive types. With `config :spectra, :unknown_fields, :reject`, an unknown field in a JSON request body gives a 400 detail with `"type": "unknown_field"`, and the schema has `"additionalProperties": false`. Unknown query params and headers are still ignored.
+- `spectral(field_case: :camel)` on a type gives camelCase names in requests, responses and the OpenAPI spec. `config :spectra, :field_case, :camel` does so for request and response bodies, but path args, query params and headers keep their names.
+
+### Changed
+- Requires the next versions of spectral and spectra. See their changelogs for all changes. These affect requests, responses and the generated spec:
+  - **Breaking**: `generate_openapi/2,3` raises `ArgumentError` when two different types get the same component name. Before, one of them was dropped. Set `spectral(component_name: "...")` on one of the types.
+  - **Breaking**: `generate_openapi/2,3` raises `ArgumentError` when two operations have the same method and path, for example routes in scopes with different `host:`. Before, only the first one was in the spec. Use `:include_tags` or `:exclude_tags` to make one document for each.
+  - **Breaking**: The literal types `true` and `false` are sent as JSON booleans in a response, not as strings. A JSON body with `"true"` or `"false"` for such a type gives 400.
+  - The schema of a struct or a map with fixed keys has no `"additionalProperties": false` by default.
+  - A whole number such as `1` is accepted for `float()` and becomes `1.0`, in JSON bodies, path args, query params and headers. For `float() | integer()`, `1` now becomes `1.0`, so put `integer()` first.
+  - `min_length`, `max_length` and `pattern` in `type_parameters` on a `binary()` type are now checked for path args, query params and headers. Before, only those on `String.t()` were.
+  - **Breaking**: `min_length` and `max_length` count Unicode code points. Before, they counted visible characters, so an emoji or an accented letter of several code points counted as one.
+  - The parameters in the spec are in the reverse order of before. A request body whose type refers to another type can gain that type's `description`.
+
 ## [0.11.0] - 2026-12-07
 
 ### Added
